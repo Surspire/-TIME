@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>!TIME — Calculador de edad</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#7dd3fc;--text:#e6eef8}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial; margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg,#071127 0%, #071a2b 100%); color:var(--text);}
+    .container{width:100%;max-width:920px;padding:28px}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    h1{margin:0;font-size:28px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.03); padding:18px; border-radius:12px; box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    form{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+    label{font-size:13px; color:#bcd7ea}
+    input[type=date], input[type=time], input[type=datetime-local]{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px;color:var(--text)}
+    button{background:var(--accent); color:#022029; border:none;padding:10px 14px;border-radius:10px;font-weight:600;cursor:pointer}
+    .results{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px;margin-top:16px}
+    .tile{background:rgba(255,255,255,0.02);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.02)}
+    .value{font-size:20px;font-weight:700}
+    .muted{font-size:12px;color:#9fbfd6}
+    footer{margin-top:12px;font-size:12px;color:#9fbfd6}
+    .small{font-size:13px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .toggle{display:inline-flex;align-items:center;gap:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>!TIME</h1>
+      <div class="small">Introduce tu fecha (y hora opcional) de nacimiento y mira cuánto has vivido ⏳</div>
+    </header>
+
+    <div class="card">
+      <form id="form">
+        <label>
+          Fecha de nacimiento<br>
+          <input id="date" type="date" required>
+        </label>
+
+        <label>
+          Hora (opcional)
+          <input id="time" type="time">
+        </label>
+
+        <div class="controls">
+          <button id="calc" type="button">Calcular</button>
+          <label class="toggle"><input id="live" type="checkbox"> Actualizar en vivo</label>
+        </div>
+      </form>
+
+      <div id="error" style="color:#ffb4b4;margin-top:8px;display:none"></div>
+
+      <div id="output" style="display:none">
+        <div class="results" id="tiles">
+          <div class="tile"><div class="muted">Años completos</div><div class="value" id="years">—</div></div>
+          <div class="tile"><div class="muted">Meses completos (adicionales)</div><div class="value" id="months">—</div></div>
+          <div class="tile"><div class="muted">Días completos (después de años/meses)</div><div class="value" id="days">—</div></div>
+          <div class="tile"><div class="muted">Semanas (totales)</div><div class="value" id="weeks">—</div></div>
+          <div class="tile"><div class="muted">Días (totales)</div><div class="value" id="totalDays">—</div></div>
+          <div class="tile"><div class="muted">Horas (totales)</div><div class="value" id="totalHours">—</div></div>
+          <div class="tile"><div class="muted">Minutos (totales)</div><div class="value" id="totalMinutes">—</div></div>
+          <div class="tile"><div class="muted">Segundos (totales)</div><div class="value" id="totalSeconds">—</div></div>
+          <div class="tile"><div class="muted">Meses (totales, aproximados)</div><div class="value" id="totalMonths">—</div></div>
+          <div class="tile"><div class="muted">Días bisiestos entre fechas</div><div class="value" id="leapDays">—</div></div>
+        </div>
+
+        <footer>
+          Nota: los años/meses/días completos se calculan como unidades enteras (por ejemplo 34 años, 2 meses, 5 días). Los totales (horas/minutos/segundos) son exactos contando todos los días, incluidos los bisiestos.
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Utilidades
+    function isLeapYear(y){ return (y%4===0 && y%100!==0) || (y%400===0); }
+
+    function countLeapDaysBetween(start, end){
+      // cuenta 29-feb entre start (inclusive) y end (inclusive)
+      const sy = start.getFullYear();
+      const ey = end.getFullYear();
+      let count = 0;
+      for(let y = sy; y<=ey; y++){
+        if(isLeapYear(y)){
+          const d = new Date(y,1,29); // 29 feb
+          if(d >= start && d <= end) count++;
+        }
+      }
+      return count;
+    }
+
+    function diffYMDDetailed(dob, now){
+      // calculamos años, meses, días completos
+      let y = now.getFullYear() - dob.getFullYear();
+      let m = now.getMonth() - dob.getMonth();
+      let day = now.getDate() - dob.getDate();
+
+      if(day < 0){
+        // restamos un mes y calculamos días en mes anterior
+        const prevMonth = new Date(now.getFullYear(), now.getMonth(), 0); // último día mes anterior
+        day += prevMonth.getDate();
+        m -= 1;
+      }
+      if(m < 0){
+        m += 12;
+        y -= 1;
+      }
+      return {years: y, months: m, days: day};
+    }
+
+    function pad(n){ return String(n); }
+
+    const dateEl = document.getElementById('date');
+    const timeEl = document.getElementById('time');
+    const calcBtn = document.getElementById('calc');
+    const liveChk = document.getElementById('live');
+    const output = document.getElementById('output');
+    const err = document.getElementById('error');
+
+    const fields = {
+      years: document.getElementById('years'),
+      months: document.getElementById('months'),
+      days: document.getElementById('days'),
+      weeks: document.getElementById('weeks'),
+      totalDays: document.getElementById('totalDays'),
+      totalHours: document.getElementById('totalHours'),
+      totalMinutes: document.getElementById('totalMinutes'),
+      totalSeconds: document.getElementById('totalSeconds'),
+      totalMonths: document.getElementById('totalMonths'),
+      leapDays: document.getElementById('leapDays')
+    };
+
+    let timer = null;
+    let lastDob = null;
+
+    function parseInput(){
+      const dateStr = dateEl.value;
+      if(!dateStr) return null;
+      // build Date from date + optional time
+      const t = timeEl.value || '00:00';
+      // date input gives yyyy-mm-dd
+      const dt = new Date(dateStr + 'T' + t + ':00');
+      return dt;
+    }
+
+    function calculateOnce(){
+      err.style.display='none';
+      const dob = parseInput();
+      if(!dob){ err.textContent='Por favor selecciona una fecha de nacimiento.'; err.style.display='block'; return; }
+      const now = new Date();
+      if(dob > now){ err.textContent='La fecha de nacimiento es en el futuro. Selecciona una fecha válida.'; err.style.display='block'; return; }
+
+      lastDob = dob;
+
+      const ms = now - dob;
+      const totalSeconds = Math.floor(ms/1000);
+      const totalMinutes = Math.floor(totalSeconds/60);
+      const totalHours = Math.floor(totalMinutes/60);
+      const totalDays = Math.floor(totalHours/24);
+      const weeks = Math.floor(totalDays/7);
+
+      // años/meses/días completos
+      const ymd = diffYMDDetailed(dob, now);
+
+      // meses totales aproximados (años*12 + months + fraction by days)
+      const totalMonthsApprox = ymd.years*12 + ymd.months + (ymd.days/30);
+
+      // contar dias bisiestos
+      const leapDays = countLeapDaysBetween(dob, now);
+
+      // actualizar UI
+      fields.years.textContent = ymd.years + ' años';
+      fields.months.textContent = ymd.months + ' meses';
+      fields.days.textContent = ymd.days + ' días';
+      fields.weeks.textContent = weeks + ' semanas';
+      fields.totalDays.textContent = totalDays + ' días';
+      fields.totalHours.textContent = totalHours + ' horas';
+      fields.totalMinutes.textContent = totalMinutes + ' minutos';
+      fields.totalSeconds.textContent = totalSeconds + ' segundos';
+      fields.totalMonths.textContent = totalMonthsApprox.toFixed(2) + ' meses';
+      fields.leapDays.textContent = leapDays + ' día(s) bisiesto(s)';
+
+      output.style.display = 'block';
+    }
+
+    function startLive(){
+      if(timer) clearInterval(timer);
+      timer = setInterval(()=>{
+        if(!lastDob){ calculateOnce(); return; }
+        calculateOnce();
+      }, 1000);
+    }
+
+    function stopLive(){ if(timer) { clearInterval(timer); timer=null; } }
+
+    calcBtn.addEventListener('click', ()=>{ calculateOnce(); if(liveChk.checked) startLive(); else stopLive(); });
+    liveChk.addEventListener('change', ()=>{ if(liveChk.checked) startLive(); else stopLive(); });
+
+    // accesibilidad/soporte: permitir Enter en inputs
+    document.getElementById('form').addEventListener('submit', (e)=>{ e.preventDefault(); calculateOnce(); });
+
+    // valores por defecto: fecha 30 años atrás (ejemplo)
+    (function init(){
+      const d = new Date(); d.setFullYear(d.getFullYear()-30);
+      const isoDate = d.toISOString().slice(0,10);
+      dateEl.value = isoDate;
+      timeEl.value = '12:00';
+    })();
+  </script>
+</body>
+</html>
